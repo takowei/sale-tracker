@@ -26,6 +26,8 @@ services:
     restart: unless-stopped
     environment:
       SCRAPE_INTERVAL_SECONDS: ${SCRAPE_INTERVAL_SECONDS:-86400}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
     command: ["bash", "scripts/cron_loop.sh"]
     volumes:
       - sale_tracker_data:/app/data

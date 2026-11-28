@@ -24,7 +24,13 @@ AWS_HOST="${AWS_HOST:?set AWS_HOST=user@host}"
 SSH_KEY="${SSH_KEY:?set SSH_KEY=/path/to/key}"
 REMOTE_DIR="/home/ubuntu/sale-tracker"
 SCHEDULE="${SCHEDULE:-0 23 * * *}"  # 23:00 UTC = 07:00 Asia/Taipei, daily
-SSH_OPTS=(-i "$SSH_KEY" -o StrictHostKeyChecking=no)
+SSH_OPTS=(-i "$SSH_KEY" -o StrictHostKeyChecking=accept-new)
+
+# SCHEDULE is interpolated into a remote shell command: allow only cron-field chars.
+if ! [[ "$SCHEDULE" =~ ^[0-9*/,-]+( [0-9*/,-]+){4}$ ]]; then
+    echo "ERROR: SCHEDULE '$SCHEDULE' is not a 5-field cron expression." >&2
+    exit 1
+fi
 
 if [ ! -f "$SSH_KEY" ]; then
     echo "ERROR: SSH key '$SSH_KEY' not found. Set SSH_KEY to your private key path." >&2
@@ -50,8 +56,7 @@ echo "[3/6] Write Telegram config on box (token from your local env; not logged)
 if [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ]; then
     TMP_CFG="$(mktemp /tmp/tgcfg.XXXXXX.json)"
     chmod 600 "$TMP_CFG"
-    printf '{"bot_token":"%s","chat_id":"%s"}\n' \
-        "$TELEGRAM_BOT_TOKEN" "$TELEGRAM_CHAT_ID" > "$TMP_CFG"
+    python3 -c 'import json, os; print(json.dumps({"bot_token": os.environ["TELEGRAM_BOT_TOKEN"], "chat_id": os.environ["TELEGRAM_CHAT_ID"]}))' > "$TMP_CFG"
     scp "${SSH_OPTS[@]}" "$TMP_CFG" "$AWS_HOST:$REMOTE_DIR/telegram_config.json"
     rm -f "$TMP_CFG"
     echo "  telegram_config.json written on box."

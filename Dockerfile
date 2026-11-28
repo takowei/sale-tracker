@@ -17,7 +17,7 @@ USER appuser
 
 EXPOSE 8080
 
-# Default command serves the static frontend + data/ over HTTP.
+# Default command serves index.html + data/{all_sale,alerts}.json only (serve.py allowlist).
 # The "scraper" service in docker-compose.yml overrides this to run
 # scripts/cron_loop.sh instead.
-CMD ["python3", "-m", "http.server", "8080"]
+CMD ["python3", "serve.py", "--port", "8080"]

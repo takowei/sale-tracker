@@ -4,4 +4,4 @@ set -euo pipefail
 PORT=${PORT:-8080}
 DIR="$(cd "$(dirname "$0")" && pwd)"
 printf '特價追蹤器：http://localhost:%s\n' "$PORT"
-python3 -m http.server "$PORT" --directory "$DIR"
+python3 "$DIR/serve.py" --port "$PORT" --host "${HOST:-127.0.0.1}"

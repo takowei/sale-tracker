@@ -1,0 +1,17 @@
+.git
+.github
+.claude
+.pylibs
+.ruff_cache
+.pytest_cache
+__pycache__
+*.pyc
+data
+tests
+.env*
+!.env.example
+telegram_config.json
+*.pem
+*.key
+*.log
+CLAUDE.md
