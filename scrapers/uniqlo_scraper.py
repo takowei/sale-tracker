@@ -58,8 +58,9 @@ SIZE_MAP: dict[str, str] = {
 }
 
 CATEGORIES: list[tuple[str, str]] = [
-    ("feature-sale-men", "男裝特價"),
+    # More specific category first: dedup keeps the first label a product is seen under.
     ("feature-sale-men-ut", "UT 印花T恤特價"),
+    ("feature-sale-men", "男裝特價"),
 ]
 
 PAGE_SIZE = 24
@@ -86,7 +87,9 @@ def _build_payload(category_code: str, page: int) -> dict[str, Any]:
 def _parse_colors(style_text: list[str]) -> list[str]:
     """Strip leading colour-code tokens (e.g. '00 WHITE' → 'WHITE')."""
     result = []
-    for entry in style_text:
+    for entry in style_text or []:
+        if not isinstance(entry, str):
+            continue
         if " " in entry:
             result.append(entry.split(" ", 1)[1])
         else:
@@ -98,13 +101,13 @@ def _parse_product(
     raw: dict[str, Any], category_label: str, scraped_at: str
 ) -> dict[str, Any]:
     product_code = raw.get("productCode", raw.get("code", ""))
-    original_price = int(raw.get("originPrice", 0))
-    sale_price = int(raw.get("minPrice", raw.get("originPrice", 0)))
+    original_price = int(raw.get("originPrice") or 0)
+    sale_price = int(raw.get("minPrice") or original_price)
     discount = (
         round((1 - sale_price / original_price) * 100) if original_price > 0 else 0
     )
 
-    sizes = [SIZE_MAP.get(s, s) for s in raw.get("size", [])]
+    sizes = [SIZE_MAP.get(s, s) for s in raw.get("size") or []]
     colors = _parse_colors(raw.get("styleText", []))
 
     # mainPic 原樣接在 /tw 底下才拿得到圖（2026-10-03 實測：去掉 /test/ 或少了 /tw 都 404）
@@ -140,10 +143,12 @@ def _fetch_page(category_code: str, page: int) -> tuple[list[dict], int]:
     try:
         data = resp.json()
         resp_body = data["resp"][0]
-        total = int(resp_body.get("productSum", 0))
-        products = resp_body.get("productList", [])
+        total = int(resp_body.get("productSum") or 0)
+        products = [
+            p for p in resp_body.get("productList") or [] if isinstance(p, dict)
+        ]
         return products, total
-    except (KeyError, IndexError, ValueError) as exc:
+    except (KeyError, IndexError, ValueError, TypeError, AttributeError) as exc:
         logger.warning("Parse error for %s page %d: %s", category_code, page, exc)
         return [], 0
 

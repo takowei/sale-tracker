@@ -56,8 +56,9 @@
       function ProductCard({ item, isFav, onToggleFav }) {
         const [imgErr, setImgErr] = useState(false);
         const brandColor = BRAND_COLOR[item.brand] || "#555";
-        const visibleColors = item.colors.slice(0, 4);
-        const extraColors = item.colors.length - 4;
+        const colors = Array.isArray(item.colors) ? item.colors : [];
+        const visibleColors = colors.slice(0, 4);
+        const extraColors = colors.length - 4;
 
         const cardStyle = {
           background: "#fff",
@@ -271,7 +272,7 @@
               )}
 
               {/* colors */}
-              {item.colors && item.colors.length > 0 && (
+              {colors.length > 0 && (
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
                   {visibleColors.map((c) => (
                     <span

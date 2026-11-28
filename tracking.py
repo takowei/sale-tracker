@@ -79,6 +79,7 @@ def update_history(items: list[dict]) -> dict:
             h[-1] = point  # overwrite same-day
         else:
             h.append(point)
+    HISTORY_FILE.parent.mkdir(parents=True, exist_ok=True)
     HISTORY_FILE.write_text(
         json.dumps(history, ensure_ascii=False, indent=2), encoding="utf-8"
     )
@@ -98,7 +99,7 @@ def check_watchlist(
 ) -> list[dict]:
     """Return alerts for watched items: at/below target price, and/or just dropped."""
     today = _today()
-    alerts: list[dict] = []
+    by_item: dict[str, dict] = {}
     for it in items:
         name = (it.get("name") or "") + " " + (it.get("category") or "")
         sale = it.get("salePrice")
@@ -123,23 +124,29 @@ def check_watchlist(
             prev = _prev_price(history.get(_key(it), {}), today)
             if prev is not None and isinstance(sale, (int, float)) and sale < prev:
                 reasons.append(f"降價：${prev} → ${sale} (省 ${prev - sale})")
-            if reasons:
-                alerts.append(
-                    {
-                        "keyword": kw,
-                        "name": it.get("name"),
-                        "brand": it.get("brand"),
-                        "salePrice": sale,
-                        "originalPrice": it.get("originalPrice"),
-                        "discount": it.get("discount"),
-                        "productUrl": it.get("productUrl"),
-                        "imageUrl": it.get("imageUrl"),
-                        "sizes": it.get("sizes") or [],
-                        "reasons": reasons,
-                        "date": today,
-                    }
+            if not reasons:
+                continue
+            existing = by_item.get(_key(it))
+            if existing:  # several rules hit one product: merge into one alert
+                existing["keyword"] += f"、{kw}"
+                existing["reasons"].extend(
+                    r for r in reasons if r not in existing["reasons"]
                 )
-    return alerts
+            else:
+                by_item[_key(it)] = {
+                    "keyword": kw,
+                    "name": it.get("name"),
+                    "brand": it.get("brand"),
+                    "salePrice": sale,
+                    "originalPrice": it.get("originalPrice"),
+                    "discount": it.get("discount"),
+                    "productUrl": it.get("productUrl"),
+                    "imageUrl": it.get("imageUrl"),
+                    "sizes": it.get("sizes") or [],
+                    "reasons": reasons,
+                    "date": today,
+                }
+    return list(by_item.values())
 
 
 def _load_telegram() -> tuple[str | None, str | None]:
@@ -188,9 +195,9 @@ def _alert_caption(a: dict, idx: int, total: int) -> str:
     price = f"<b>${a.get('salePrice')}</b>" + (f" <s>{orig}</s>" if orig else "")
     name = html.escape(a.get("name") or "")
     link = f'<a href="{html.escape(a.get("productUrl") or "")}">{name}</a>'
-    sizes = "/".join(a.get("sizes") or []) or "-"
+    sizes = html.escape("/".join(str(s) for s in a.get("sizes") or [])) or "-"
     reasons = html.escape("｜".join(a.get("reasons", [])))
-    brand = (a.get("brand") or "").upper()
+    brand = html.escape((a.get("brand") or "").upper())
     return f"{idx}/{total}  {price} {brand}\n{link}\n{sizes}\n{reasons}"
 
 
@@ -245,6 +252,7 @@ def notify_telegram(alerts: list[dict], pause: float = 1.2) -> int:
         if idx < len(batch):
             time.sleep(pause)
     if delivered:
+        SENT_FILE.parent.mkdir(parents=True, exist_ok=True)
         SENT_FILE.write_text(
             json.dumps(sorted(sent | delivered), ensure_ascii=False), encoding="utf-8"
         )
@@ -256,6 +264,7 @@ def process(items: list[dict]) -> list[dict]:
     watchlist = load_watchlist()
     history = update_history(items)
     alerts = check_watchlist(items, history, watchlist) if watchlist else []
+    ALERTS_FILE.parent.mkdir(parents=True, exist_ok=True)
     ALERTS_FILE.write_text(
         json.dumps(
             {"updatedAt": datetime.now(timezone.utc).isoformat(), "alerts": alerts},
@@ -273,8 +282,10 @@ def process(items: list[dict]) -> list[dict]:
     print(f"\n🔔 {len(alerts)} 筆關注警示 → data/alerts.json（前端 🔔 橫幅顯示）。")
     for a in alerts[:20]:
         print(f"  • [{a['brand']}] {a['name']}  | " + " | ".join(a["reasons"]))
-    token, _ = _load_telegram()
-    if token:
+    token, chat = _load_telegram()
+    if token and not chat:
+        print("  → Telegram 設定不完整：有 bot_token 但缺 chat_id，已略過推播。")
+    elif token:
         n = notify_telegram(alerts)
         print(
             f"  → Telegram 推送 {n} 筆新警示。"

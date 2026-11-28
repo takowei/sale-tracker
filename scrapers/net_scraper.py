@@ -97,7 +97,7 @@ def _extract_products(soup: BeautifulSoup) -> list[dict]:
         try:
             decoder = json.JSONDecoder()
             products, _ = decoder.raw_decode(text, idx)
-            return products
+            return products if isinstance(products, list) else []
         except json.JSONDecodeError as exc:
             logger.warning("Failed to parse promotionProducts: %s", exc)
     return []
@@ -106,8 +106,8 @@ def _extract_products(soup: BeautifulSoup) -> list[dict]:
 def _is_on_sale(product: dict) -> bool:
     """Return True when promotion_price is strictly lower than fake_price."""
     try:
-        original = float(product.get("fake_price", 0))
-        promo = float(product.get("promotion_price", original))
+        original = float(product.get("fake_price") or 0)
+        promo = float(product.get("promotion_price") or original)
         return promo < original
     except (TypeError, ValueError):
         return False
@@ -119,34 +119,39 @@ def _parse_product(
     scraped_at: str,
     promotion_url: str,
 ) -> dict[str, Any]:
-    original_price = int(float(raw.get("fake_price", 0)))
-    sale_price = int(float(raw.get("promotion_price", original_price)))
+    original_price = int(float(raw.get("fake_price") or 0))
+    sale_price = int(float(raw.get("promotion_price") or original_price))
     discount = (
         round((1 - sale_price / original_price) * 100) if original_price > 0 else 0
     )
 
-    sizes_raw = raw.get("sizes", [])
+    sizes_raw = [s for s in (raw.get("sizes") or []) if isinstance(s, dict)]
     # Collect unique sizes in order of appearance
     seen_sizes: list[str] = []
     for s in sizes_raw:
-        size_val = s.get("size", "")
+        size_val = s.get("size") or ""
         if size_val and size_val not in seen_sizes:
             seen_sizes.append(size_val)
 
     # Collect unique colours in order of appearance
     seen_colors: list[str] = []
     for s in sizes_raw:
-        color_raw = s.get("color", "")
+        color_raw = s.get("color") or ""
         # colour field is like "003米白" – strip leading digits
         color_name = re.sub(r"^\d+", "", color_raw).strip()
         if color_name and color_name not in seen_colors:
             seen_colors.append(color_name)
 
-    image_url = raw.get("image400", {}).get("file_name", "")
+    image_url = (raw.get("image400") or {}).get("file_name") or ""
+
+    parent_id = str(raw.get("parent_id") or "")
+    # Every product on a promotion page shares the page URL; the fragment makes the
+    # URL unique per product so it can serve as history / dedup / favourite key.
+    product_url = f"{promotion_url}#p{parent_id}" if parent_id else promotion_url
 
     return {
         "brand": "net",
-        "id": str(raw.get("parent_id", "")),
+        "id": parent_id,
         "category": category_label,
         "name": raw.get("name", ""),
         "originalPrice": original_price,
@@ -155,7 +160,7 @@ def _parse_product(
         "sizes": seen_sizes,
         "colors": seen_colors,
         "imageUrl": image_url,
-        "productUrl": promotion_url,
+        "productUrl": product_url,
         "scrapedAt": scraped_at,
     }
 
@@ -173,6 +178,8 @@ def _scrape_promotion(promotion_id: int, scraped_at: str) -> list[dict[str, Any]
     # De-duplicate by parent_id (each parent_id = one product group / colour variant)
     seen_parents: set[str] = set()
     for raw in raw_products:
+        if not isinstance(raw, dict):
+            continue
         parent_id = str(raw.get("parent_id", ""))
         if parent_id in seen_parents:
             continue

@@ -494,3 +494,171 @@ def test_notify_telegram_caps_per_run_and_leaves_rest_unsent(tmp_path: Path):
 
     assert count == MAX_PUSH_PER_RUN
     assert len(json.loads(sent_file.read_text(encoding="utf-8"))) == MAX_PUSH_PER_RUN
+
+
+# ---------------------------------------------------------------------------
+# Regression tests for review findings (2026-11-28)
+# ---------------------------------------------------------------------------
+
+
+def test_serve_allowlist_blocks_secrets_and_source(tmp_path: Path):
+    import threading
+    import urllib.error
+    import urllib.request
+
+    import serve
+
+    server = serve.make_server(0, "127.0.0.1")
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        base = f"http://127.0.0.1:{port}"
+        assert urllib.request.urlopen(f"{base}/index.html").status == 200
+        for bad in (
+            "/telegram_config.json",
+            "/tracking.py",
+            "/.git/config",
+            "/data/alerts_sent.json",
+            "/data/../tracking.py",
+            "/%2e%2e/tracking.py",
+        ):
+            try:
+                urllib.request.urlopen(f"{base}{bad}")
+            except urllib.error.HTTPError as exc:
+                assert exc.code == 404, bad
+            else:
+                raise AssertionError(f"{bad} was served")
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_deploy_script_rejects_injected_schedule(tmp_path: Path):
+    import os
+    import subprocess
+
+    key = tmp_path / "k"
+    key.write_text("x")
+    env = {
+        **os.environ,
+        "AWS_HOST": "u@h.invalid",
+        "SSH_KEY": str(key),
+        "SCHEDULE": "0 23 * * *'; touch /tmp/pwned; '",
+    }
+    root = Path(__file__).parent.parent
+    res = subprocess.run(
+        ["bash", str(root / "deploy_sale_tracker_aws.sh")],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert res.returncode == 1
+    assert "not a 5-field cron" in res.stderr
+
+
+def test_alert_caption_escapes_sizes_and_brand():
+    from tracking import _alert_caption
+
+    cap = _alert_caption(
+        {"name": "n", "brand": "f&m", "sizes": ["S<M"], "reasons": [], "salePrice": 1},
+        1,
+        1,
+    )
+    assert "S&lt;M" in cap and "F&amp;M" in cap
+
+
+def test_net_products_get_unique_urls():
+    from scrapers.net_scraper import _parse_product
+
+    base = {"fake_price": 500, "promotion_price": 399, "name": "x"}
+    a = _parse_product({**base, "parent_id": 1}, "c", "t", "https://n/promotion/9")
+    b = _parse_product({**base, "parent_id": 2}, "c", "t", "https://n/promotion/9")
+    assert a["productUrl"] != b["productUrl"]
+
+
+def test_net_parse_product_tolerates_nulls():
+    from scrapers.net_scraper import _parse_product
+
+    raw = {
+        "fake_price": None,
+        "promotion_price": None,
+        "image400": None,
+        "sizes": None,
+        "parent_id": None,
+    }
+    out = _parse_product(raw, "c", "t", "https://n/promotion/9")
+    assert out["sizes"] == [] and out["imageUrl"] == ""
+
+
+def test_uniqlo_parse_product_tolerates_nulls():
+    from scrapers.uniqlo_scraper import _parse_product
+
+    out = _parse_product(
+        {"originPrice": None, "minPrice": None, "size": None, "styleText": None},
+        "c",
+        "t",
+    )
+    assert out["salePrice"] == 0 and out["sizes"] == [] and out["colors"] == []
+
+
+def test_uniqlo_fetch_page_non_dict_response():
+    from scrapers.uniqlo_scraper import _fetch_page
+
+    resp = MagicMock()
+    resp.json.return_value = {"resp": [None]}
+    with patch("scrapers.uniqlo_scraper.requests.post", return_value=resp):
+        assert _fetch_page("c", 1) == ([], 0)
+
+
+def test_uniqlo_ut_category_scraped_before_generic():
+    from scrapers.uniqlo_scraper import CATEGORIES
+
+    codes = [c for c, _ in CATEGORIES]
+    assert codes.index("feature-sale-men-ut") < codes.index("feature-sale-men")
+
+
+def test_writes_create_missing_data_dir(tmp_path: Path):
+    import tracking
+
+    d = tmp_path / "nodata"
+    with (
+        patch("tracking.DATA", d),
+        patch("tracking.HISTORY_FILE", d / "h.json"),
+        patch("tracking.ALERTS_FILE", d / "a.json"),
+        patch("tracking.SENT_FILE", d / "s.json"),
+        patch("tracking.WATCHLIST_FILE", tmp_path / "none.json"),
+    ):
+        tracking.process([{"productUrl": "u", "name": "n", "salePrice": 1}])
+    assert (d / "h.json").exists() and (d / "a.json").exists()
+
+
+def test_check_watchlist_merges_duplicate_rule_hits():
+    from tracking import check_watchlist
+
+    items = [{"productUrl": "u", "name": "Black Pants", "salePrice": 100}]
+    wl = [
+        {"keyword": "black", "max_price": 200},
+        {"keyword": "pants", "max_price": 200},
+    ]
+    alerts = check_watchlist(items, {}, wl)
+    assert len(alerts) == 1
+    assert len(alerts[0]["reasons"]) == 1
+
+
+def test_process_warns_when_chat_id_missing(tmp_path: Path, capsys):
+    import tracking
+
+    wl = tmp_path / "wl.json"
+    wl.write_text(json.dumps([{"keyword": "n", "max_price": None}]))
+    with (
+        patch("tracking.DATA", tmp_path),
+        patch("tracking.HISTORY_FILE", tmp_path / "h.json"),
+        patch("tracking.ALERTS_FILE", tmp_path / "a.json"),
+        patch("tracking.WATCHLIST_FILE", wl),
+        patch("tracking._load_telegram", return_value=("tok", None)),
+        patch("tracking.notify_telegram") as notify,
+    ):
+        tracking.process([{"productUrl": "u", "name": "n", "salePrice": 1}])
+    notify.assert_not_called()
+    assert "chat_id" in capsys.readouterr().out
