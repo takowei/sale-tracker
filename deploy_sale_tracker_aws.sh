@@ -4,8 +4,9 @@
 # when your PC is off (Option A).
 #
 # Run ONCE from your local machine (WSL):
-#     export TELEGRAM_BOT_TOKEN='123456:ABC...'      # your bot (reuse 300forfree's is fine)
+#     export TELEGRAM_BOT_TOKEN='123456:ABC...'      # your bot
 #     export TELEGRAM_CHAT_ID='your_chat_id'
+#     export AWS_HOST='user@host' SSH_KEY=/path/to/key
 #     bash deploy_sale_tracker_aws.sh
 #
 # The token flows local-env → box only; it is never printed, committed, or seen by
@@ -13,20 +14,20 @@
 # anytime (cron install + venv are safe to repeat). Edit watchlist.json to your real
 # wants BEFORE running (or edit ~/sale-tracker/watchlist.json on the box later).
 #
-# Requires: sol-grid-trader.pem (same key as the trading box) in this dir or SSH_KEY env.
+# Requires: AWS_HOST (user@host) and SSH_KEY (path to private key) env vars.
 # shellcheck disable=SC2029,SC2087
 
 set -euo pipefail
 cd "$(dirname "$0")"
 
-AWS_HOST="ubuntu@<DEPLOY_HOST_IP>"
-SSH_KEY="${SSH_KEY:-sol-grid-trader.pem}"
+AWS_HOST="${AWS_HOST:?set AWS_HOST=user@host}"
+SSH_KEY="${SSH_KEY:?set SSH_KEY=/path/to/key}"
 REMOTE_DIR="/home/ubuntu/sale-tracker"
 SCHEDULE="${SCHEDULE:-0 23 * * *}"  # 23:00 UTC = 07:00 Asia/Taipei, daily
 SSH_OPTS=(-i "$SSH_KEY" -o StrictHostKeyChecking=no)
 
 if [ ! -f "$SSH_KEY" ]; then
-    echo "ERROR: SSH key '$SSH_KEY' not found. Put sol-grid-trader.pem here or set SSH_KEY." >&2
+    echo "ERROR: SSH key '$SSH_KEY' not found. Set SSH_KEY to your private key path." >&2
     exit 1
 fi
 

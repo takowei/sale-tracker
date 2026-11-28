@@ -13,3 +13,9 @@ CLAUDE.md
 
 # vendored third-party packages for local runs; CI installs requirements.txt
 .pylibs/
+
+# secrets
+.env.*
+!.env.example
+*.pem
+*.key
