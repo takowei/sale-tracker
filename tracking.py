@@ -44,6 +44,14 @@ def _today() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
 
+def _write_atomic(path: Path, text: str) -> None:
+    """Write via a temp file so a crash can't leave a truncated JSON behind."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+
+
 def load_watchlist() -> list[dict]:
     if not WATCHLIST_FILE.exists():
         return []
@@ -60,8 +68,12 @@ def update_history(items: list[dict]) -> dict:
     if HISTORY_FILE.exists():
         try:
             history = json.loads(HISTORY_FILE.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            history = {}
+        except ValueError as exc:
+            backup = HISTORY_FILE.with_name(HISTORY_FILE.name + ".corrupt")
+            os.replace(HISTORY_FILE, backup)
+            print(
+                f"  ⚠️ 價格歷史無法解析（{exc}），原檔保留在 {backup.name}，重新累積。"
+            )
     today = _today()
     for it in items:
         k = _key(it)
@@ -79,10 +91,7 @@ def update_history(items: list[dict]) -> dict:
             h[-1] = point  # overwrite same-day
         else:
             h.append(point)
-    HISTORY_FILE.parent.mkdir(parents=True, exist_ok=True)
-    HISTORY_FILE.write_text(
-        json.dumps(history, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    _write_atomic(HISTORY_FILE, json.dumps(history, ensure_ascii=False, indent=2))
     return history
 
 
@@ -252,9 +261,8 @@ def notify_telegram(alerts: list[dict], pause: float = 1.2) -> int:
         if idx < len(batch):
             time.sleep(pause)
     if delivered:
-        SENT_FILE.parent.mkdir(parents=True, exist_ok=True)
-        SENT_FILE.write_text(
-            json.dumps(sorted(sent | delivered), ensure_ascii=False), encoding="utf-8"
+        _write_atomic(
+            SENT_FILE, json.dumps(sorted(sent | delivered), ensure_ascii=False)
         )
     return len(delivered)
 
@@ -264,15 +272,8 @@ def process(items: list[dict]) -> list[dict]:
     watchlist = load_watchlist()
     history = update_history(items)
     alerts = check_watchlist(items, history, watchlist) if watchlist else []
-    ALERTS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    ALERTS_FILE.write_text(
-        json.dumps(
-            {"updatedAt": datetime.now(timezone.utc).isoformat(), "alerts": alerts},
-            ensure_ascii=False,
-            indent=2,
-        ),
-        encoding="utf-8",
-    )
+    payload = {"updatedAt": datetime.now(timezone.utc).isoformat(), "alerts": alerts}
+    _write_atomic(ALERTS_FILE, json.dumps(payload, ensure_ascii=False, indent=2))
     if not watchlist:
         print(
             "\n⚠️ watchlist.json 是空的或不存在——加入你關注的關鍵字+目標價才會有警示。"
