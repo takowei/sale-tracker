@@ -39,7 +39,11 @@ def main() -> None:
     )
     net_products, net_secs = run_scraper("NET", net_scraper, DATA_DIR / "net_sale.json")
 
-    all_products = uniqlo_products + net_products
+    scraped = uniqlo_products + net_products
+    # A missing price comes through as 0, which would read as a huge price drop.
+    all_products = [p for p in scraped if (p.get("salePrice") or 0) > 0]
+    if len(all_products) < len(scraped):
+        logger.warning("Skipped %d items without a price", len(scraped) - len(all_products))
     all_path = DATA_DIR / "all_sale.json"
     all_path.write_text(
         json.dumps(all_products, ensure_ascii=False, indent=2), encoding="utf-8"

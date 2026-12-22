@@ -153,6 +153,18 @@ def _fetch_page(category_code: str, page: int) -> tuple[list[dict], int]:
         return [], 0
 
 
+def _parse_all(
+    raw_products: list[dict], category_label: str, scraped_at: str
+) -> list[dict[str, Any]]:
+    results = []
+    for raw in raw_products:
+        try:
+            results.append(_parse_product(raw, category_label, scraped_at))
+        except (TypeError, ValueError, AttributeError) as exc:
+            logger.warning("Skipped malformed product: %s", exc)
+    return results
+
+
 def scrape_category(category_code: str, category_label: str) -> list[dict[str, Any]]:
     """Scrape all pages for one category and return normalised product dicts."""
     scraped_at = datetime.now(tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -164,8 +176,7 @@ def scrape_category(category_code: str, category_label: str) -> list[dict[str, A
         logger.warning("No products found for category %s", category_code)
         return results
 
-    for raw in raw_products:
-        results.append(_parse_product(raw, category_label, scraped_at))
+    results.extend(_parse_all(raw_products, category_label, scraped_at))
 
     total_pages = math.ceil(total / PAGE_SIZE)
     logger.info(
@@ -175,8 +186,7 @@ def scrape_category(category_code: str, category_label: str) -> list[dict[str, A
     for page in range(2, total_pages + 1):
         time.sleep(REQUEST_INTERVAL)
         raw_products, _ = _fetch_page(category_code, page)
-        for raw in raw_products:
-            results.append(_parse_product(raw, category_label, scraped_at))
+        results.extend(_parse_all(raw_products, category_label, scraped_at))
         logger.info(
             "[uniqlo] %s: fetched page %d/%d", category_label, page, total_pages
         )
