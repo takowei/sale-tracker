@@ -43,7 +43,13 @@ def main() -> None:
     # A missing price comes through as 0, which would read as a huge price drop.
     all_products = [p for p in scraped if (p.get("salePrice") or 0) > 0]
     if len(all_products) < len(scraped):
-        logger.warning("Skipped %d items without a price", len(scraped) - len(all_products))
+        logger.warning(
+            "Skipped %d items without a price", len(scraped) - len(all_products)
+        )
+    if not all_products:
+        logger.error("No products from any source; keeping the previous data")
+        return
+
     all_path = DATA_DIR / "all_sale.json"
     all_path.write_text(
         json.dumps(all_products, ensure_ascii=False, indent=2), encoding="utf-8"
