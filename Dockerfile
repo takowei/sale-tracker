@@ -1,7 +1,7 @@
 # Deploy-only Dockerfile — sale-tracker has no packaging metadata (no
 # pyproject.toml), so this installs straight from requirements.txt. Does not
 # change any scraper/tracking logic, just packages the existing scripts.
-FROM python:3.10-slim
+FROM python:3.12-slim
 
 RUN addgroup --system appgroup && adduser --system --ingroup appgroup appuser
 
