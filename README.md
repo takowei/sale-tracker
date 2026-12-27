@@ -43,6 +43,15 @@ export TELEGRAM_BOT_TOKEN=... TELEGRAM_CHAT_ID=...
 bash deploy_sale_tracker_aws.sh   # scp 部署 + venv + 每日 cron + 推播
 ```
 
+## 部署到 bongo
+
+```bash
+bash deploy_bongo.sh --dry-run   # 唯讀，列出會同步的檔案
+bash deploy_bongo.sh             # 備份、重建、驗證，不過就自動還原
+```
+
+網頁只綁主機的 127.0.0.1:8090，遠端觀看用 `ssh -L 8090:127.0.0.1:8090 bongo`。
+
 ## 架構
 
 ```
