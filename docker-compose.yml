@@ -3,7 +3,8 @@
 # Two services share one image and one data volume:
 #   - web:     serves index.html + data/*.json over plain HTTP (no domain/
 #              TLS here — same "backend-only, direct port" scope as
-#              pricewatch/pricedrop's bongo deploys).
+#              pricewatch/pricedrop's bongo deploys). Bound to host loopback
+#              only; view remotely with `ssh -L 8090:127.0.0.1:8090 <host>`.
 #   - scraper: runs run_scrapers.py once a day via scripts/cron_loop.sh
 #              (n8n_workflow.json is not usable — n8n isn't installed on
 #              the deploy target).
@@ -18,7 +19,7 @@ services:
     volumes:
       - sale_tracker_data:/app/data
     ports:
-      - "8090:8080"
+      - "127.0.0.1:8090:8080"
 
   scraper:
     build: .
