@@ -314,6 +314,28 @@ def test_check_watchlist_price_drop_detected():
     assert "降價" in reasons_flat
 
 
+def test_check_watchlist_leading_space_does_not_match_across_name_and_category():
+    """「 UT」只該中名稱裡的 UT；分類「UT 印花T恤特價」接在名稱後面時不能湊出來。"""
+    from tracking import check_watchlist
+
+    charm = {
+        "name": "KAWS UNIVERSE 吊飾",
+        "category": "UT 印花T恤特價",
+        "salePrice": 290,
+    }
+    shirt = {
+        "name": "PEANUTS UT印花T恤(短袖)",
+        "category": "男裝特價",
+        "salePrice": 290,
+    }
+    items = [
+        {**item, "productUrl": f"https://example.com/{n}"}
+        for n, item in enumerate((charm, shirt))
+    ]
+    alerts = check_watchlist(items, {}, [{"keyword": " UT", "max_price": 290}])
+    assert [a["name"] for a in alerts] == [shirt["name"]]
+
+
 def test_check_watchlist_keyword_case_insensitive():
     from tracking import check_watchlist
 

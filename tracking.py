@@ -110,7 +110,8 @@ def check_watchlist(
     today = _today()
     by_item: dict[str, dict] = {}
     for it in items:
-        name = (it.get("name") or "") + " " + (it.get("category") or "")
+        # 用換行相接：用空格的話，關鍵字「 UT」會誤中「吊飾＋UT 印花T恤特價」的接縫
+        name = (it.get("name") or "") + "\n" + (it.get("category") or "")
         sale = it.get("salePrice")
         for w in watchlist:
             kw = w["keyword"]
